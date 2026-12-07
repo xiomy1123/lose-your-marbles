@@ -105,6 +105,14 @@ document.getElementById('fullscreen').onclick = async () => {
   } catch (error) { log(error.message); }
 };
 document.getElementById('restart').onclick = () => location.reload();
+function revealGame() {
+  if (gameReady) return;
+  gameReady = true;
+  welcome.hidden = true;
+  welcome.style.display = 'none';
+  canvas.focus();
+  updateAudio();
+}
 function failBoot(message) {
   status(message);
   playButton.disabled = false;
@@ -128,6 +136,7 @@ async function startGame() {
     const shell = await response.text();
     window.log = log;
     window.failBoot = failBoot;
+    window.revealGame = revealGame;
     window.rootArchiveURL = rootURL;
     const params = new URLSearchParams({
       root: 'wine11.zip', rootBase: baseURL, app: 'marbles.zip', appBase: baseURL,
@@ -145,6 +154,10 @@ loadFile=function(prefix,name,callback){
  if(name==='wine11.zip')return fetch(window.rootArchiveURL).then(function(response){return response.arrayBuffer();}).then(function(buffer){var result=callback(new Uint8Array(buffer));URL.revokeObjectURL(window.rootArchiveURL);window.rootArchiveURL=null;return result;}).catch(failArchiveSetup);
  return originalLoadFile(prefix,name,callback);
 };
+['boxedwinePresentFrame','boxedwinePresentSoftwareFrame'].forEach(function(name){
+ var present=Module[name];
+ Module[name]=function(){var result=present.apply(this,arguments);window.revealGame();return result;};
+});
 window.Module=Module;window.boxedwineConfig=Config;`;
     const setup = document.createElement('script');
     setup.textContent = shell + config;
@@ -152,16 +165,6 @@ window.Module=Module;window.boxedwineConfig=Config;`;
     status('Starting the game… This may take a minute.');
     bootProgress.removeAttribute('value');
     await script('boxedwine.js');
-    const watch = setInterval(() => {
-      updateAudio();
-      if (logElement.value.includes('openAudio:') || logElement.value.includes('[MIPS] count=100')) {
-        gameReady = true;
-        welcome.hidden = true;
-        welcome.style.display = 'none';
-        canvas.focus();
-        clearInterval(watch);
-      }
-    }, 500);
     setTimeout(() => {
       if (!gameReady) status('Still starting… The first launch can take a little longer.');
     }, 60000);
