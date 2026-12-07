@@ -7,7 +7,7 @@ const canvas = document.getElementById('canvas');
 const welcome = document.getElementById('welcome');
 const soundEnabled = document.getElementById('sound-enabled');
 const baseURL = new URL('.', location.href).href;
-let booting = false, gameReady = false;
+let booting = false, gameReady = false, startedAt = 0;
 window.gameLog = [];
 function log(text) {
   window.gameLog.push(String(text));
@@ -43,6 +43,17 @@ function stubShell() {
   }
 }
 async function loadRoot() {
+  let archiveCache;
+  const cacheKey = new URL('saved-wine11-v48.zip', baseURL).href;
+  try {
+    archiveCache = await caches.open('marbles-runtime-v48');
+    const saved = await archiveCache.match(cacheKey);
+    if (saved) {
+      status('Loading saved emulator files…');
+      log('Using saved emulator files.');
+      return URL.createObjectURL(await saved.blob());
+    }
+  } catch (error) { log('Browser cache unavailable; downloading emulator files.'); }
   const response = await fetch(new URL('runtime.json', baseURL));
   if (!response.ok) throw new Error('Could not load runtime manifest');
   const manifest = await response.json();
@@ -64,7 +75,12 @@ async function loadRoot() {
     }
     return new Blob(chunks);
   }));
-  return URL.createObjectURL(new Blob(buffers, {type: 'application/zip'}));
+  const archive = new Blob(buffers, {type: 'application/zip'});
+  if (archiveCache) {
+    try { await archiveCache.put(cacheKey, new Response(archive)); }
+    catch (error) { log('Could not save emulator download in this browser.'); }
+  }
+  return URL.createObjectURL(archive);
 }
 // Mute the output nodes rather than pausing the emulator's audio clock.
 const outputGains = new Map();
@@ -108,6 +124,7 @@ document.getElementById('restart').onclick = () => location.reload();
 function revealGame() {
   if (gameReady) return;
   gameReady = true;
+  log('Game display ready in ' + Math.round((performance.now() - startedAt) / 1000) + ' seconds.');
   welcome.hidden = true;
   welcome.style.display = 'none';
   canvas.focus();
@@ -123,6 +140,7 @@ function failBoot(message) {
 async function startGame() {
   if (booting) return;
   booting = true;
+  startedAt = performance.now();
   playButton.disabled = true;
   playButton.textContent = 'Loading…';
   status('Preparing your game…');
@@ -141,7 +159,7 @@ async function startGame() {
     const params = new URLSearchParams({
       root: 'wine11.zip', rootBase: baseURL, app: 'marbles.zip', appBase: baseURL,
       p: 'MARBLES.EXE', registry: 'gdi,win95', resolution: '640x480', bpp: '8',
-      audioFreq: '22050', extract: '1', auto: 'true', storage: 'memory', rootfs: 'memory'
+      audioFreq: '22050', extract: '1', auto: 'true', storage: 'indexeddb', rootfs: 'indexeddb'
     }).toString();
     const config = `\nConfig.urlParams=${JSON.stringify(params)};
 Module.canvas=document.getElementById('canvas');

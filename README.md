@@ -14,7 +14,7 @@ This uses Boxedwine's official single-threaded WebAssembly JIT, master build 150
 
 The Wine filesystem is split into `wine11-0.bin` through `wine11-7.bin` to keep individual assets below GitHub's browser-upload limit. `runtime.json` records their order and the original archive's checksum. The page combines them in memory; no external proxy is used.
 
-The frame limiter's Sleep(0) call is changed to Sleep(1) in the browser copy only; the original executable remains in the source workspace. The game starts a fresh session on reload. Network multiplayer is not configured. Performance still depends on the visitor's hardware and browser.
+The frame limiter's Sleep(0) call is changed to Sleep(1) in the browser copy only; the original executable remains in the source workspace. The Windows setup and changed game files are saved in browser storage. Reloading still restarts the emulator. Network multiplayer is not configured. Performance still depends on the visitor's hardware and browser.
 
 ## Credits
 
