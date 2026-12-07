@@ -154,7 +154,7 @@ window.Module=Module;window.boxedwineConfig=Config;`;
     await script('boxedwine.js');
     const watch = setInterval(() => {
       updateAudio();
-      if (canvas.width === 640 && canvas.height === 480) {
+      if (logElement.value.includes('openAudio:') || logElement.value.includes('[MIPS] count=100')) {
         gameReady = true;
         welcome.hidden = true;
         welcome.style.display = 'none';
