@@ -7,6 +7,12 @@ const canvas = document.getElementById('canvas');
 const welcome = document.getElementById('welcome');
 const soundEnabled = document.getElementById('sound-enabled');
 const baseURL = new URL('.', location.href).href;
+const SCRIPT_INTEGRITY = Object.freeze({"fsfs.js": "sha384-ya6GAW6pIiOo4xV3arzRLfYvBIlUmaxY1i9CzJJabmtor+9sFHheLyY3g8HsoIe2", "boxedwine-shell.js": "sha384-uWdVauAfA3FhN5bjUMY2pQ7urNgh0+8WPPusmUFEJIyAUee/uY4s/q9uhPtT1dGy", "boxedwine.js": "sha384-YqBPtzmVtNBbEVeTH6O1AFU/q5QsvjUZ+7aFpIwY0/QzrisrDkO5+xFp2wxBSO6/"});
+const GAME_BYTES = 8661171;
+const GAME_SHA256 = '1aa674a70a815e33cdee74a5ceb2db9866783eef85fc840f52dae5ae854cda7b';
+const WASM_BYTES = 4423674;
+const WASM_SHA256 = 'c4cc41f1248adaee5bf631bb461bf27a7cda4430a00af335c2c17007ef4bff15';
+const ROOT_ARCHIVE = Object.freeze({"parts": ["wine11-0.bin", "wine11-1.bin", "wine11-2.bin", "wine11-3.bin", "wine11-4.bin", "wine11-5.bin", "wine11-6.bin", "wine11-7.bin"], "bytes": 96629131, "sha256": "be55b078d6937d4ad5d0fb45d152307121b193a6e51c43d7cab3ae26e001d64e"});
 let booting = false, gameReady = false, startedAt = 0;
 window.gameLog = [];
 function log(text) {
@@ -17,9 +23,12 @@ function log(text) {
 }
 function status(text) { bootStatus.textContent = text; }
 function script(src) {
+  if (!Object.hasOwn(SCRIPT_INTEGRITY, src)) return Promise.reject(new Error('Unapproved runtime script'));
   return new Promise((resolve, reject) => {
     const element = document.createElement('script');
-    element.src = src;
+    element.src = new URL(src, baseURL).href;
+    element.integrity = SCRIPT_INTEGRITY[src];
+    element.crossOrigin = 'anonymous';
     element.onload = resolve;
     element.onerror = () => reject(new Error('Could not load ' + src));
     document.head.appendChild(element);
@@ -42,6 +51,14 @@ function stubShell() {
     document.getElementById('shell-stubs').appendChild(element);
   }
 }
+async function verifyBlob(blob, expectedBytes, expectedHash) {
+  if (blob.size !== expectedBytes) throw new Error('Runtime size check failed');
+  const buffer = await blob.arrayBuffer();
+  const digest = await crypto.subtle.digest('SHA-256', buffer);
+  const actual = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+  if (actual !== expectedHash) throw new Error('Runtime integrity check failed');
+  return buffer;
+}
 async function loadRoot() {
   let archiveCache;
   const cacheKey = new URL('saved-wine11-v48.zip', baseURL).href;
@@ -49,14 +66,19 @@ async function loadRoot() {
     archiveCache = await caches.open('marbles-runtime-v48');
     const saved = await archiveCache.match(cacheKey);
     if (saved) {
-      status('Loading saved emulator files…');
-      log('Using saved emulator files.');
-      return URL.createObjectURL(await saved.blob());
+      status('Checking saved emulator files…');
+      const savedBlob = await saved.blob();
+      try {
+        await verifyBlob(savedBlob, ROOT_ARCHIVE.bytes, ROOT_ARCHIVE.sha256);
+        log('Using verified saved emulator files.');
+        return URL.createObjectURL(savedBlob);
+      } catch (error) {
+        await archiveCache.delete(cacheKey);
+        log('Saved emulator files failed integrity checks; downloading a fresh copy.');
+      }
     }
   } catch (error) { log('Browser cache unavailable; downloading emulator files.'); }
-  const response = await fetch(new URL('runtime.json', baseURL));
-  if (!response.ok) throw new Error('Could not load runtime manifest');
-  const manifest = await response.json();
+  const manifest = ROOT_ARCHIVE;
   let loaded = 0;
   bootProgress.max = manifest.bytes;
   bootProgress.value = 0;
@@ -70,12 +92,15 @@ async function loadRoot() {
       if (done) break;
       chunks.push(value);
       loaded += value.length;
+      if (loaded > manifest.bytes) { await reader.cancel(); throw new Error('Runtime download is larger than expected'); }
       bootProgress.value = loaded;
       status('Loading the game… ' + Math.min(100, Math.round(loaded / manifest.bytes * 100)) + '%');
     }
     return new Blob(chunks);
   }));
   const archive = new Blob(buffers, {type: 'application/zip'});
+  status('Verifying emulator files…');
+  await verifyBlob(archive, ROOT_ARCHIVE.bytes, ROOT_ARCHIVE.sha256);
   if (archiveCache) {
     try { await archiveCache.put(cacheKey, new Response(archive)); }
     catch (error) { log('Could not save emulator download in this browser.'); }
@@ -149,37 +174,53 @@ async function startGame() {
     stubShell();
     const rootURL = await loadRoot();
     await script('fsfs.js');
-    const response = await fetch('boxedwine-shell.js');
-    if (!response.ok) throw new Error('Could not load the emulator launcher');
-    const shell = await response.text();
-    window.log = log;
-    window.failBoot = failBoot;
-    window.revealGame = revealGame;
-    window.rootArchiveURL = rootURL;
-    const params = new URLSearchParams({
+    await script('boxedwine-shell.js');
+    // These fixed parameters replace the page URL completely. Shared-link query
+    // parameters cannot select programs, host folders, or networking gateways.
+    Config.urlParams = new URLSearchParams({
       root: 'wine11.zip', rootBase: baseURL, app: 'marbles.zip', appBase: baseURL,
       p: 'MARBLES.EXE', registry: 'gdi,win95', resolution: '640x480', bpp: '8',
-      audioFreq: '22050', extract: '1', auto: 'true', storage: 'indexeddb', rootfs: 'indexeddb'
+      audioFreq: '22050', extract: '1', auto: 'true', storage: 'indexeddb',
+      rootfs: 'indexeddb', network: 'off', desktop: 'false'
     }).toString();
-    const config = `\nConfig.urlParams=${JSON.stringify(params)};
-Module.canvas=document.getElementById('canvas');
-Module.print=window.log;Module.printErr=window.log;
-Module.setStatus=function(text){if(text)window.log(text);};
-Module.locateFile=function(path){return new URL(path,${JSON.stringify(baseURL)}).href;};
-Module.onAbort=function(){window.failBoot('The game stopped loading. Please reload and try again.');};
-var originalLoadFile=loadFile;
-loadFile=function(prefix,name,callback){
- if(name==='wine11.zip')return fetch(window.rootArchiveURL).then(function(response){return response.arrayBuffer();}).then(function(buffer){var result=callback(new Uint8Array(buffer));URL.revokeObjectURL(window.rootArchiveURL);window.rootArchiveURL=null;return result;}).catch(failArchiveSetup);
- return originalLoadFile(prefix,name,callback);
-};
-['boxedwinePresentFrame','boxedwinePresentSoftwareFrame'].forEach(function(name){
- var present=Module[name];
- Module[name]=function(){var result=present.apply(this,arguments);window.revealGame();return result;};
-});
-window.Module=Module;window.boxedwineConfig=Config;`;
-    const setup = document.createElement('script');
-    setup.textContent = shell + config;
-    document.head.appendChild(setup);
+    // This site ships no precompiled guest-code archive. Do not load an
+    // optional, unpinned JIT archive from the server. Runtime JIT stays enabled.
+    fetchServerJitCache = callback => callback();
+    Module.canvas = canvas;
+    Module.print = log;
+    Module.printErr = log;
+    Module.setStatus = text => { if (text) log(text); };
+    Module.locateFile = path => new URL(path, baseURL).href;
+    Module.onAbort = () => failBoot('The game stopped loading. Please reload and try again.');
+    const wasmResponse = await fetch(new URL('boxedwine.wasm', baseURL));
+    if (!wasmResponse.ok) throw new Error('Could not download the emulator engine');
+    Module.wasmBinary = new Uint8Array(await verifyBlob(await wasmResponse.blob(), WASM_BYTES, WASM_SHA256));
+    const originalLoadFile = loadFile;
+    let rootArchiveURL = rootURL;
+    loadFile = function(prefix, name, callback) {
+      if (name === 'marbles.zip') {
+        return originalLoadFile(prefix, name, async bytes => {
+          await verifyBlob(new Blob([bytes]), GAME_BYTES, GAME_SHA256);
+          return callback(bytes);
+        }).catch(failArchiveSetup);
+      }
+      if (name !== 'wine11.zip') return originalLoadFile(prefix, name, callback);
+      return fetch(rootArchiveURL).then(response => response.arrayBuffer()).then(buffer => {
+        const result = callback(new Uint8Array(buffer));
+        URL.revokeObjectURL(rootArchiveURL);
+        rootArchiveURL = null;
+        return result;
+      }).catch(failArchiveSetup);
+    };
+    for (const name of ['boxedwinePresentFrame', 'boxedwinePresentSoftwareFrame']) {
+      const present = Module[name];
+      Module[name] = function(...args) {
+        const result = present.apply(this, args);
+        revealGame();
+        return result;
+      };
+    }
+    window.Module = Module;
     status('Starting the game… This may take a minute.');
     bootProgress.removeAttribute('value');
     await script('boxedwine.js');
@@ -191,5 +232,6 @@ window.Module=Module;window.boxedwineConfig=Config;`;
     failBoot('Could not load the game. Check your connection and try again.');
   }
 }
+document.addEventListener('securitypolicyviolation', event => log('Blocked by page security policy: ' + event.violatedDirective));
 playButton.onclick = startGame;
 setInterval(() => { document.title = 'Lose Your Marbles · Together again'; updateAudio(); }, 1000);

@@ -2,7 +2,7 @@
 
 Browser game page hosted with GitHub Pages.
 
-Open https://xiomy1123.github.io/lose-your-marbles/ and click **Play**. Use an up-to-date desktop Chrome or Edge browser and a keyboard. The first load downloads about 110 MB. The page may reload once to enable the browser's dedicated audio output.
+Open the published GitHub Pages site and click **Play**. Use an up-to-date desktop Chrome or Edge browser and a keyboard. The first load downloads about 110 MB. The page may reload once to enable the browser's dedicated audio output.
 
 ## Running locally
 
@@ -18,4 +18,10 @@ The frame limiter's Sleep(0) call is changed to Sleep(1) in the browser copy onl
 
 ## Credits
 
-Original game copyright SegaSoft, 1997; assets supplied from the family's existing game copy. Boxedwine is GPL-2.0-or-later, Wine is LGPL, and coi-serviceworker is MIT. See [licenses.html](licenses.html) for exact build, source, archive, and license links. Third-party software licenses do not grant rights to the original game assets.
+Original game copyright SegaSoft, 1997; game assets are separate from the emulator's licenses. Boxedwine is GPL-2.0-or-later, Wine is LGPL, and coi-serviceworker is MIT. See [licenses.html](licenses.html) for exact build, source, archive, and license links. Third-party software licenses do not grant rights to the original game assets.
+
+## Security
+
+The page uses fixed launch parameters, disables guest networking, checks emulator downloads against pinned hashes, and restricts resource loading with a Content Security Policy. It does not request access to real folders, the camera, microphone, or location. Browser storage contains game and emulator data. The GitHub account name and commit authors remain public. These measures are not a guarantee that the emulator or browser has no vulnerabilities.
+
+Run the regression checks with `node tests/security.cjs`. These checks use only Node built-in modules.
