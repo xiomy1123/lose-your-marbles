@@ -234,4 +234,4 @@ async function startGame() {
 }
 document.addEventListener('securitypolicyviolation', event => log('Blocked by page security policy: ' + event.violatedDirective));
 playButton.onclick = startGame;
-setInterval(() => { document.title = 'Lose Your Marbles · Together again'; updateAudio(); }, 1000);
+setInterval(() => { document.title = 'Lose Your Marbles'; updateAudio(); }, 1000);
